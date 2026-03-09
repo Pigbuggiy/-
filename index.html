@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NEON RACE: ULTIMATE NIGHT</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; touch-action: none; user-select: none; }
+        
+        /* ИНТЕРФЕЙС МЕНЮ */
+        #ui { position: absolute; inset: 0; display: flex; justify-content: center; align-items: center; z-index: 100; background: radial-gradient(circle, #05051a, #000); }
+        .card { background: rgba(10, 10, 20, 0.95); padding: 40px; border: 2px solid #0ff; text-align: center; color: #fff; border-radius: 20px; width: 360px; box-shadow: 0 0 50px rgba(0, 255, 255, 0.3); backdrop-filter: blur(10px); }
+        h1 { color: #0ff; text-transform: uppercase; letter-spacing: 4px; margin-bottom: 25px; text-shadow: 0 0 15px #0ff; }
+        button { background: linear-gradient(45deg, #0ff, #0aa); border: none; color: #000; padding: 15px; cursor: pointer; margin: 10px 0; width: 100%; font-weight: 900; border-radius: 8px; text-transform: uppercase; transition: 0.2s; font-size: 16px; }
+        button:active { transform: scale(0.95); }
+        .btn-join { background: transparent; color: #f0f; border: 2px solid #f0f; }
+        input { padding: 15px; width: calc(100% - 34px); margin-bottom: 20px; background: #000; color: #fff; border: 1px solid #555; border-radius: 8px; text-align: center; font-size: 16px; transition: 0.3s; }
+        input:focus { border-color: #0ff; outline: none; box-shadow: 0 0 10px #0ff; }
+        
+        /* ВЫБОР МАШИНЫ */
+        .car-selector { display: flex; gap: 10px; margin-bottom: 25px; }
+        .car-item { flex: 1; padding: 15px 5px; border: 1px solid #444; cursor: pointer; border-radius: 8px; font-size: 11px; font-weight: bold; background: #000; transition: 0.3s; color: #888; }
+        .car-item.active { border-color: #0ff; background: rgba(0, 255, 255, 0.1); color: #0ff; box-shadow: inset 0 0 15px rgba(0, 255, 255, 0.2); }
+        #btn-LAMBO.active { border-color: #f00; color: #f00; background: rgba(255, 0, 0, 0.1); box-shadow: inset 0 0 15px rgba(255, 0, 0, 0.2); }
+        
+        /* HUD (Спидометр) */
+        #hud { position: absolute; top: 20px; left: 20px; color: #fff; z-index: 50; background: rgba(0,0,0,0.7); padding: 15px 25px; border-radius: 12px; border-left: 4px solid #0ff; display: none; font-family: monospace; text-shadow: 0 0 5px #fff; }
+        #speed-val { font-size: 32px; font-weight: bold; color: #0ff; }
+        .drift-badge { display: none; background: #f0f; color: #fff; padding: 2px 8px; border-radius: 5px; font-size: 12px; margin-top: 5px; text-align: center; animation: pulse 0.5s infinite; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
+
+        /* МОБИЛЬНЫЕ КНОПКИ УПРАВЛЕНИЯ (БЕЛЫЕ) */
+        #mobile-controls { display: none; position: absolute; bottom: 30px; left: 0; right: 0; z-index: 60; pointer-events: none; }
+        .d-pad, .action-pad { pointer-events: auto; display: grid; gap: 10px; }
+        .d-pad { position: absolute; left: 20px; bottom: 10px; grid-template-columns: 70px 70px 70px; grid-template-rows: 70px 70px; }
+        .action-pad { position: absolute; right: 20px; bottom: 10px; grid-template-columns: 70px 70px; grid-template-rows: 70px 70px; }
+        
+        .m-btn { 
+            background: rgba(255, 255, 255, 0.9); /* Чистый белый */
+            border: 2px solid #000; 
+            border-radius: 15px; 
+            color: #000; /* Черный текст/стрелки */
+            font-size: 30px; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            cursor: pointer; 
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+            transition: transform 0.1s, background 0.1s;
+        }
+        .m-btn:active { background: #0ff; transform: scale(0.9); }
+        
+        #btn-drift-mob { 
+            background: #f0f; 
+            color: #fff; 
+            font-size: 16px; 
+            font-weight: bold; 
+            grid-column: span 2; 
+        }
+
+        #btn-up { grid-column: 2; grid-row: 1; }
+        #btn-left { grid-column: 1; grid-row: 2; }
+        #btn-down { grid-column: 2; grid-row: 2; }
+        #btn-right { grid-column: 3; grid-row: 2; }
+
+        @media (max-width: 1024px) { #mobile-controls { display: block; } }
+    </style>
+</head>
+<body>
+
+<div id="hud">
+    <div id="net-status" style="font-size: 10px; color: #888; margin-bottom: 5px;">СТАТУС: ОК</div>
+    <div><span id="speed-val">0</span> <span style="font-size: 14px;">KM/H</span></div>
+    <div class="drift-badge" id="drift-label">DRIFT</div>
+</div>
+
+<div id="mobile-controls">
+    <div class="d-pad">
+        <div class="m-btn" id="btn-up">▲</div>
+        <div class="m-btn" id="btn-left">◀</div>
+        <div class="m-btn" id="btn-down">▼</div>
+        <div class="m-btn" id="btn-right">▶</div>
+    </div>
+    <div class="action-pad">
+        <div class="m-btn" id="btn-drift-mob" style="grid-row: 2;">DRIFT</div>
+    </div>
+</div>
+
+<div id="ui">
+    <div class="card">
+        <h1>NIGHT RIDER</h1>
+        <div class="car-selector">
+            <div class="car-item" id="btn-BMW" onclick="selectCar('BMW')">BMW<br><small>СЕРАЯ</small></div>
+            <div class="car-item" id="btn-LAMBO" onclick="selectCar('LAMBO')">LAMBO<br><small>КРАСНАЯ</small></div>
+            <div class="car-item active" id="btn-LADA" onclick="selectCar('LADA')">VESTA<br><small>БЕЛАЯ</small></div>
+        </div>
+        <input type="text" id="room-name" placeholder="НАЗВАНИЕ КОМНАТЫ">
+        <button onclick="startApp(true)">СОЗДАТЬ СЕРВЕР</button>
+        <button onclick="startApp(false)" class="btn-join">ВОЙТИ К ДРУГУ</button>
+    </div>
+</div>
+
+<script>
+let scene, camera, renderer, myCar, peer, isHost, serverConn;
+let clients = [], players = {}, smokeParticles = [];
+let currentSpeed = 0, chosenType = 'LADA';
+const keys = {};
+
+const CAR_DATA = {
+    'LADA': { color: 0xffffff, neon: 0x00ffff, accel: 0.25, max: 9.0, turn: 0.04, drift: 0.08 },
+    'LAMBO': { color: 0xff0000, neon: 0xff0000, accel: 0.35, max: 11.0, turn: 0.05, drift: 0.09 },
+    'BMW': { color: 0x888888, neon: 0xff00ff, accel: 0.28, max: 9.5, turn: 0.045, drift: 0.085 }
+};
+
+function selectCar(type) {
+    chosenType = type;
+    document.querySelectorAll('.car-item').forEach(i => i.classList.remove('active'));
+    document.getElementById('btn-' + type).classList.add('active');
+}
+
+function startApp(host) {
+    const room = document.getElementById('room-name').value.trim();
+    if(!room) return alert("Введите имя комнаты!");
+    isHost = host;
+    document.getElementById('ui').style.display = 'none';
+    document.getElementById('hud').style.display = 'block';
+    
+    // Показываем кнопки, если это тач-устройство
+    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+        document.getElementById('mobile-controls').style.display = 'block';
+    }
+
+    initGraphics();
+    initNetwork(room);
+}
+
+function createDetailedCar(type) {
+    const group = new THREE.Group();
+    const data = CAR_DATA[type];
+    const bodyMat = new THREE.MeshStandardMaterial({ color: data.color, roughness: 0.2, metalness: 0.8 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.1, metalness: 0.9 });
+
+    const isLambo = type === 'LAMBO';
+    const bodyGeo = isLambo ? new THREE.BoxGeometry(22, 5, 48) : new THREE.BoxGeometry(20, 7, 46);
+    const body = new THREE.Mesh(bodyGeo, bodyMat);
+    body.position.y = isLambo ? 4 : 5.5;
+    group.add(body);
+
+    const cabGeo = isLambo ? new THREE.BoxGeometry(14, 4, 18) : new THREE.BoxGeometry(16, 5.5, 22);
+    const cab = new THREE.Mesh(cabGeo, glassMat);
+    cab.position.set(0, body.position.y + (isLambo? 4.5 : 6), isLambo ? -2 : -1);
+    group.add(cab);
+
+    const wheelGeo = new THREE.CylinderGeometry(3.5, 3.5, 2, 16);
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x111 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xaaaaaa, metalness: 1 });
+    const wheelPositions = [[11, 3.5, 15], [-11, 3.5, 15], [11, 3.5, -14], [-11, 3.5, -14]];
+
+    wheelPositions.forEach(pos => {
+        const wheelGroup = new THREE.Group();
+        const tire = new THREE.Mesh(wheelGeo, tireMat);
+        tire.rotation.z = Math.PI / 2;
+        const rim = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 2.1, 8), rimMat);
+        rim.rotation.z = Math.PI / 2;
+        wheelGroup.add(tire, rim);
+        wheelGroup.position.set(...pos);
+        group.add(wheelGroup);
+    });
+
+    const hlMat = new THREE.MeshBasicMaterial({ color: 0xddffff });
+    const hl1 = new THREE.Mesh(new THREE.BoxGeometry(4, 1.5, 1), hlMat);
+    hl1.position.set(7, body.position.y + 1, 24);
+    const hl2 = hl1.clone(); hl2.position.set(-7, body.position.y + 1, 24);
+    group.add(hl1, hl2);
+
+    const tlMat = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+    const tl1 = new THREE.Mesh(new THREE.BoxGeometry(4, 1.5, 1), tlMat);
+    tl1.position.set(7, body.position.y + 1, -24);
+    const tl2 = tl1.clone(); tl2.position.set(-7, body.position.y + 1, -24);
+    group.add(tl1, tl2);
+
+    if (type !== 'BMW') {
+        const sS = new THREE.Mesh(new THREE.BoxGeometry(16, 3, 1), bodyMat);
+        sS.position.set(0, body.position.y + 3, -22);
+        const sW = new THREE.Mesh(new THREE.BoxGeometry(18, 0.5, 4), bodyMat);
+        sW.position.set(0, body.position.y + 4.5, -23);
+        group.add(sS, sW);
+    }
+
+    const neon = new THREE.Mesh(new THREE.PlaneGeometry(22, 48), new THREE.MeshBasicMaterial({ color: data.neon, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
+    neon.rotation.x = Math.PI / 2;
+    neon.position.y = 1;
+    group.add(neon);
+
+    return group;
+}
+
+function initGraphics() {
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x000005);
+    scene.fog = new THREE.FogExp2(0x000005, 0.001); 
+
+    camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 1, 10000);
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    document.body.appendChild(renderer.domElement);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.4)); // Увеличил свет
+    const moon = new THREE.DirectionalLight(0xaaccff, 1);
+    moon.position.set(-200, 500, -200);
+    scene.add(moon);
+
+    // Звезды
+    const starsGeo = new THREE.BufferGeometry();
+    const starsVertices = [];
+    for(let i=0; i<2000; i++) {
+        starsVertices.push((Math.random()-0.5)*4000, Math.random()*2000+200, (Math.random()-0.5)*4000);
+    }
+    starsGeo.setAttribute('position', new THREE.Float32BufferAttribute(starsVertices, 3));
+    scene.add(new THREE.Points(starsGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 2 })));
+
+    scene.add(new THREE.GridHelper(10000, 100, 0x00ffff, 0x111133));
+
+    // ГОРОД (СДЕЛАЛ ВИДИМЫМ)
+    const cityMat = new THREE.MeshStandardMaterial({ color: 0x151520, roughness: 0.7 }); // Светлее
+    for(let i=0; i<120; i++) {
+        const h = 100 + Math.random() * 500;
+        const b = new THREE.Mesh(new THREE.BoxGeometry(80, h, 80), cityMat);
+        const x = (Math.random()-0.5)*5000;
+        const z = (Math.random()-0.5)*5000;
+        if(Math.abs(x) < 500 && Math.abs(z) < 500) continue;
+        b.position.set(x, h/2, z);
+        scene.add(b);
+        
+        const edgeColor = Math.random() > 0.5 ? 0x00ffff : 0xff00ff;
+        const edge = new THREE.LineSegments(
+            new THREE.EdgesGeometry(b.geometry), 
+            new THREE.LineBasicMaterial({color: edgeColor, linewidth: 2}) // Яркие контуры
+        );
+        edge.position.copy(b.position);
+        scene.add(edge);
+    }
+
+    myCar = createDetailedCar(chosenType);
+    scene.add(myCar);
+    animate();
+}
+
+function createSmoke(pos) {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(3,3,3), new THREE.MeshBasicMaterial({color:0x888888, transparent:true, opacity:0.4}));
+    p.position.copy(pos); p.life = 1.0;
+    scene.add(p); smokeParticles.push(p);
+}
+
+function initNetwork(room) {
+    const finalId = "NEON_ULTIMATE_" + room;
+    peer = new Peer(isHost ? finalId : null);
+    peer.on('open', () => {
+        document.getElementById('net-status').innerText = isHost ? "HOST: " + room : "JOINED";
+        if(!isHost) { serverConn = peer.connect(finalId); handleNet(serverConn); }
+    });
+    peer.on('connection', (c) => { if(isHost) { clients.push(c); handleNet(c); } });
+}
+
+function handleNet(conn) {
+    conn.on('data', (d) => {
+        if(isHost) clients.forEach(c => { if(c.peer !== conn.peer) c.send(d); });
+        if(!players[d.id]) { players[d.id] = createDetailedCar(d.type); scene.add(players[d.id]); }
+        players[d.id].position.lerp(new THREE.Vector3(d.x, d.y, d.z), 0.4);
+        players[d.id].rotation.y = d.ry;
+        if(d.isDrift) createSmoke(new THREE.Vector3(d.x, 2, d.z));
+    });
+}
+
+window.addEventListener('keydown', (e) => keys[e.code] = true);
+window.addEventListener('keyup', (e) => keys[e.code] = false);
+
+const bindTouch = (id, code) => {
+    const btn = document.getElementById(id);
+    btn.addEventListener('touchstart', (e) => { e.preventDefault(); keys[code] = true; });
+    btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[code] = false; });
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+};
+bindTouch('btn-up', 'KeyW');
+bindTouch('btn-down', 'KeyS');
+bindTouch('btn-left', 'KeyA');
+bindTouch('btn-right', 'KeyD');
+bindTouch('btn-drift-mob', 'ShiftLeft');
+
+function animate() {
+    requestAnimationFrame(animate);
+    if(myCar) {
+        const specs = CAR_DATA[chosenType];
+        const drift = keys['ShiftLeft'] || keys['ShiftRight'];
+        
+        if(keys['KeyW']) currentSpeed += specs.accel;
+        else if(keys['KeyS']) currentSpeed -= specs.accel;
+        else currentSpeed *= 0.97;
+        currentSpeed = Math.max(-3, Math.min(specs.max, currentSpeed));
+
+        if(Math.abs(currentSpeed) > 0.1) {
+            const turn = drift ? specs.drift : specs.turn;
+            const dir = currentSpeed > 0 ? 1 : -1;
+            if(keys['KeyA']) myCar.rotation.y += turn * dir;
+            if(keys['KeyD']) myCar.rotation.y -= turn * dir;
+        }
+        myCar.translateZ(currentSpeed);
+
+        document.getElementById('drift-label').style.display = (drift && Math.abs(currentSpeed) > 2) ? 'block' : 'none';
+        if(drift && Math.abs(currentSpeed) > 2) {
+            createSmoke(new THREE.Vector3(0, 2, -20).applyMatrix4(myCar.matrixWorld));
+        }
+
+        smokeParticles.forEach((p, i) => {
+            p.life -= 0.03; p.scale.multiplyScalar(1.05); p.material.opacity = p.life * 0.5;
+            if(p.life <= 0) { scene.remove(p); smokeParticles.splice(i,1); }
+        });
+
+        const speedRatio = Math.abs(currentSpeed) / specs.max;
+        camera.fov = 75 + (speedRatio * 15);
+        camera.updateProjectionMatrix();
+        const camOffset = new THREE.Vector3(0, 50, -150 - (speedRatio * 30)).applyMatrix4(myCar.matrixWorld);
+        camera.position.lerp(camOffset, 0.15);
+        camera.lookAt(myCar.position);
+
+        document.getElementById('speed-val').innerText = Math.round(Math.abs(currentSpeed) * 22);
+
+        if(peer && peer.open) {
+            const data = { id: peer.id, x: myCar.position.x, y: myCar.position.y, z: myCar.position.z, ry: myCar.rotation.y, type: chosenType, isDrift: (drift && Math.abs(currentSpeed) > 2) };
+            if(isHost) clients.forEach(c => c.open && c.send(data));
+            else if(serverConn?.open) serverConn.send(data);
+        }
+    }
+    renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
